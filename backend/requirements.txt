@@ -1,33 +1,35 @@
 # FastAPI backend
-fastapi>=0.115.0
-uvicorn[standard]>=0.32.0
-websockets>=14.0
-python-multipart>=0.0.12
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+websockets==14.1
+python-multipart==0.0.12
 
-# Transcription (WhisperX for word-level alignment)
-whisperx>=3.1.0
-faster-whisper>=1.0.0
+# Transcription
+whisperx==3.1.1
+faster-whisper==1.0.3
+ctranslate2==4.4.0
+transformers>=4.35,<5
 
 # Audio / Video processing
-moviepy>=1.0.3
-ffmpeg-python>=0.2.0
-soundfile>=0.10.3
+moviepy==1.0.3
+ffmpeg-python==0.2.0
+soundfile==0.12.1
 
-# ML / GPU
-torch>=2.0.0
-torchaudio>=2.0.0
-numpy>=1.24.0
+# ML
+torch==2.2.2
+torchaudio==2.2.2
+numpy==1.26.4
 
 # Speaker diarization
-pyannote.audio>=3.1.1
+pyannote.audio==3.1.1
 
 # AI providers
-openai>=1.50.0
-anthropic>=0.39.0
-requests>=2.28.0
+openai==1.50.2
+anthropic==0.39.0
+requests==2.32.3
 
 # Audio cleanup
-deepfilternet>=0.5.0
+deepfilternet==0.5.6
 
 # Utilities
-pydantic>=2.0.0
+pydantic==2.9.2

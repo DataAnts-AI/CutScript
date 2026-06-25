@@ -7,8 +7,6 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-import torch
-
 from utils.gpu_utils import get_optimal_device, configure_gpu
 from utils.audio_processing import extract_audio
 from utils.cache import load_from_cache, save_to_cache
@@ -17,12 +15,12 @@ logger = logging.getLogger(__name__)
 
 _model_cache: dict = {}
 
-try:
-    import whisperx
-    WHISPERX_AVAILABLE = True
-except ImportError:
-    WHISPERX_AVAILABLE = False
-    import whisper
+torch = None
+
+whisperx = None
+whisper = None
+WHISPERX_AVAILABLE: Optional[bool] = None
+WHISPER_AVAILABLE: Optional[bool] = None
 
 try:
     HF_TOKEN = None
@@ -32,26 +30,72 @@ except Exception:
     pass
 
 
-def _get_device(use_gpu: bool = True) -> torch.device:
+def _device_type(device) -> str:
+    return getattr(device, "type", str(device))
+
+
+def _device_for_whisperx(device) -> str:
+    # faster-whisper / CTranslate2 does not use PyTorch MPS. On Apple Silicon,
+    # the reliable local path is CPU with int8 compute.
+    return "cuda" if _device_type(device) == "cuda" else "cpu"
+
+
+def _get_device(use_gpu: bool = True):
     if use_gpu:
         return get_optimal_device()
-    return torch.device("cpu")
+    return "cpu"
 
 
-def _load_model(model_name: str, device: torch.device):
+def _load_whisperx_module() -> bool:
+    global whisperx, WHISPERX_AVAILABLE
+    if WHISPERX_AVAILABLE is not None:
+        return WHISPERX_AVAILABLE
+
+    try:
+        import whisperx as whisperx_module
+        whisperx = whisperx_module
+        WHISPERX_AVAILABLE = True
+    except ImportError:
+        WHISPERX_AVAILABLE = False
+
+    return WHISPERX_AVAILABLE
+
+
+def _load_whisper_module() -> bool:
+    global whisper, WHISPER_AVAILABLE
+    if WHISPER_AVAILABLE is not None:
+        return WHISPER_AVAILABLE
+
+    try:
+        import whisper as whisper_module
+        whisper = whisper_module
+        WHISPER_AVAILABLE = True
+    except ImportError:
+        WHISPER_AVAILABLE = False
+
+    return WHISPER_AVAILABLE
+
+
+def _load_model(model_name: str, device):
     cache_key = f"{model_name}_{device}"
     if cache_key in _model_cache:
         return _model_cache[cache_key]
 
     logger.info(f"Loading model: {model_name} on {device}")
-    if WHISPERX_AVAILABLE:
-        compute_type = "float16" if device.type == "cuda" else "int8"
+    if _load_whisperx_module():
+        whisperx_device = _device_for_whisperx(device)
+        compute_type = "float16" if whisperx_device == "cuda" else "int8"
         model = whisperx.load_model(
             model_name,
-            device=str(device),
+            device=whisperx_device,
             compute_type=compute_type,
         )
     else:
+        if not _load_whisper_module():
+            raise RuntimeError(
+                "No transcription backend is installed. Install backend dependencies with "
+                "`npm run setup:mac` or `python -m pip install -r backend/requirements.txt`."
+            )
         model = whisper.load_model(model_name, device=device)
 
     _model_cache[cache_key] = model
@@ -90,7 +134,7 @@ def transcribe_audio(
 
     logger.info(f"Transcribing: {file_path}")
 
-    if WHISPERX_AVAILABLE:
+    if _load_whisperx_module():
         result = _transcribe_whisperx(model, str(audio_path), device, language)
     else:
         result = _transcribe_standard(model, str(audio_path), language)
@@ -101,7 +145,7 @@ def transcribe_audio(
     return result
 
 
-def _transcribe_whisperx(model, audio_path: str, device: torch.device, language: Optional[str]) -> dict:
+def _transcribe_whisperx(model, audio_path: str, device, language: Optional[str]) -> dict:
     audio = whisperx.load_audio(audio_path)
     transcribe_opts = {}
     if language:
@@ -110,16 +154,20 @@ def _transcribe_whisperx(model, audio_path: str, device: torch.device, language:
     result = model.transcribe(audio, batch_size=16, **transcribe_opts)
     detected_language = result.get("language", "en")
 
+    align_device = str(device)
+    if _device_type(device) == "mps":
+        align_device = "cpu"
+
     align_model, align_metadata = whisperx.load_align_model(
         language_code=detected_language,
-        device=str(device),
+        device=align_device,
     )
     aligned = whisperx.align(
         result["segments"],
         align_model,
         align_metadata,
         audio,
-        str(device),
+        align_device,
         return_char_alignments=False,
     )
 

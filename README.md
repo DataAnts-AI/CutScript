@@ -18,11 +18,19 @@ An open-source, local-first, Descript-like text-based audio and video editor pow
 ### Prerequisites
 
 - Node.js 18+
-- Python 3.10+
+- Python 3.10, 3.11, or 3.12 (native arm64 on Apple Silicon)
 - FFmpeg (in PATH)
 - (Optional) Ollama for local AI features
 
 ### Install
+
+On Apple Silicon Macs, use the setup helper so the Electron app launches a compatible native Python instead of a system or Anaconda Python 3.13:
+
+```bash
+npm run setup:mac
+```
+
+Manual install:
 
 ```bash
 # Root dependencies (Electron, concurrently)
@@ -32,7 +40,9 @@ npm install
 cd frontend && npm install && cd ..
 
 # Backend dependencies
-cd backend && pip install -r requirements.txt && cd ..
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
 ```
 
 ### Run (Development)
@@ -46,7 +56,7 @@ Or run them separately:
 
 ```bash
 # Terminal 1: Backend
-cd backend && python -m uvicorn main:app --reload --port 8642
+npm run dev:backend
 
 # Terminal 2: Frontend
 cd frontend && npm run dev
@@ -54,6 +64,8 @@ cd frontend && npm run dev
 # Terminal 3: Electron
 npx electron .
 ```
+
+`npm run build` builds the frontend assets only. Use `npm run package:mac` when you explicitly want a macOS installer.
 
 ## Project Structure
 

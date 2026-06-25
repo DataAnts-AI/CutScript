@@ -10,22 +10,43 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-try:
-    from df.enhance import enhance, init_df, load_audio, save_audio
-    DEEPFILTER_AVAILABLE = True
-except ImportError:
-    DEEPFILTER_AVAILABLE = False
+DEEPFILTER_AVAILABLE = None
+_df_enhance = None
+_df_init = None
+_df_load_audio = None
+_df_save_audio = None
 
 
 _df_model = None
 _df_state = None
 
 
+def _load_deepfilter() -> bool:
+    global DEEPFILTER_AVAILABLE
+    global _df_enhance, _df_init, _df_load_audio, _df_save_audio
+
+    if DEEPFILTER_AVAILABLE is not None:
+        return DEEPFILTER_AVAILABLE
+
+    try:
+        from df.enhance import enhance, init_df, load_audio, save_audio
+        _df_enhance = enhance
+        _df_init = init_df
+        _df_load_audio = load_audio
+        _df_save_audio = save_audio
+        DEEPFILTER_AVAILABLE = True
+    except ImportError:
+        DEEPFILTER_AVAILABLE = False
+
+    return DEEPFILTER_AVAILABLE
+
+
 def _init_deepfilter():
     global _df_model, _df_state
     if _df_model is None:
         logger.info("Initializing DeepFilterNet model")
-        _df_model, _df_state, _ = init_df()
+        _load_deepfilter()
+        _df_model, _df_state, _ = _df_init()
     return _df_model, _df_state
 
 
@@ -45,7 +66,7 @@ def clean_audio(
     if not output_path:
         output_path = str(input_path.with_stem(input_path.stem + "_clean"))
 
-    if DEEPFILTER_AVAILABLE:
+    if _load_deepfilter():
         return _clean_with_deepfilter(str(input_path), output_path)
     else:
         return _clean_with_ffmpeg(str(input_path), output_path)
@@ -53,9 +74,9 @@ def clean_audio(
 
 def _clean_with_deepfilter(input_path: str, output_path: str) -> str:
     model, state = _init_deepfilter()
-    audio, info = load_audio(input_path, sr=state.sr())
-    enhanced = enhance(model, state, audio)
-    save_audio(output_path, enhanced, sr=state.sr())
+    audio, info = _df_load_audio(input_path, sr=state.sr())
+    enhanced = _df_enhance(model, state, audio)
+    _df_save_audio(output_path, enhanced, sr=state.sr())
     logger.info(f"DeepFilterNet cleaned audio saved to {output_path}")
     return output_path
 
@@ -76,4 +97,4 @@ def _clean_with_ffmpeg(input_path: str, output_path: str) -> str:
 
 
 def is_deepfilter_available() -> bool:
-    return DEEPFILTER_AVAILABLE
+    return _load_deepfilter()

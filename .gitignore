@@ -3,8 +3,10 @@ node_modules/
 
 # Build output
 frontend/dist/
+*.tsbuildinfo
 
 # Python
+.venv/
 venv/
 __pycache__/
 *.pyc
