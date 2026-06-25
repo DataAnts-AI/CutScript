@@ -1,6 +1,7 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const http = require('http');
+const { ensureMatplotlibConfigDir, resolvePython } = require('./python-env');
 
 class PythonBackend {
   constructor(port, isDev) {
@@ -20,20 +21,29 @@ class PythonBackend {
       }
     }
 
-    const backendDir = this.isDev
+    const appRoot = this.isDev
       ? path.join(__dirname, '..', 'backend')
       : path.join(process.resourcesPath, 'backend');
 
-    const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
+    const rootDir = this.isDev
+      ? path.join(__dirname, '..')
+      : process.resourcesPath;
 
-    this.process = spawn(pythonCmd, [
+    const backendDir = appRoot;
+    const pythonInfo = resolvePython(rootDir, backendDir);
+
+    console.log(`[backend] Using ${pythonInfo.executable} (${pythonInfo.machine})`);
+
+    const mplConfigDir = ensureMatplotlibConfigDir();
+
+    this.process = spawn(pythonInfo.executable, [
       '-m', 'uvicorn', 'main:app',
       '--host', '127.0.0.1',
       '--port', String(this.port),
     ], {
       cwd: backendDir,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, PYTHONUNBUFFERED: '1' },
+      env: { ...process.env, PYTHONUNBUFFERED: '1', MPLCONFIGDIR: mplConfigDir },
     });
 
     this.process.stdout.on('data', (data) => {

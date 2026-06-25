@@ -4,11 +4,26 @@ Provides functions to detect and configure GPU acceleration.
 """
 
 import logging
-import torch
+
+torch = None
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _load_torch():
+    global torch
+    if torch is not None:
+        return torch
+
+    try:
+        import torch as torch_module
+        torch = torch_module
+    except ImportError:
+        torch = False
+
+    return torch or None
 
 
 def get_gpu_info():
@@ -18,17 +33,19 @@ def get_gpu_info():
     Returns:
         dict: Information about available GPUs
     """
+    torch_module = _load_torch()
     gpu_info = {
-        "cuda_available": torch.cuda.is_available(),
-        "cuda_device_count": torch.cuda.device_count() if torch.cuda.is_available() else 0,
+        "torch_available": torch_module is not None,
+        "cuda_available": bool(torch_module and torch_module.cuda.is_available()),
+        "cuda_device_count": torch_module.cuda.device_count() if torch_module and torch_module.cuda.is_available() else 0,
         "cuda_devices": [],
-        "mps_available": hasattr(torch.backends, "mps") and torch.backends.mps.is_available()
+        "mps_available": bool(torch_module and hasattr(torch_module.backends, "mps") and torch_module.backends.mps.is_available()),
     }
     
     # Get CUDA device information
     if gpu_info["cuda_available"]:
         for i in range(gpu_info["cuda_device_count"]):
-            device_props = torch.cuda.get_device_properties(i)
+            device_props = torch_module.cuda.get_device_properties(i)
             gpu_info["cuda_devices"].append({
                 "index": i,
                 "name": device_props.name,
@@ -46,22 +63,26 @@ def get_optimal_device():
     Returns:
         torch.device: The optimal device (cuda, mps, or cpu)
     """
-    if torch.cuda.is_available():
+    torch_module = _load_torch()
+    if torch_module is None:
+        return "cpu"
+
+    if torch_module.cuda.is_available():
         # If multiple GPUs are available, select the one with the most memory
-        if torch.cuda.device_count() > 1:
+        if torch_module.cuda.device_count() > 1:
             max_memory = 0
             best_device = 0
-            for i in range(torch.cuda.device_count()):
-                device_props = torch.cuda.get_device_properties(i)
+            for i in range(torch_module.cuda.device_count()):
+                device_props = torch_module.cuda.get_device_properties(i)
                 if device_props.total_memory > max_memory:
                     max_memory = device_props.total_memory
                     best_device = i
-            return torch.device(f"cuda:{best_device}")
-        return torch.device("cuda:0")
-    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-        return torch.device("mps")
+            return torch_module.device(f"cuda:{best_device}")
+        return torch_module.device("cuda:0")
+    elif hasattr(torch_module.backends, "mps") and torch_module.backends.mps.is_available():
+        return torch_module.device("mps")
     else:
-        return torch.device("cpu")
+        return torch_module.device("cpu")
 
 
 def set_memory_limits(memory_fraction=0.8):
@@ -74,13 +95,14 @@ def set_memory_limits(memory_fraction=0.8):
     Returns:
         bool: True if successful, False otherwise
     """
-    if not torch.cuda.is_available():
+    torch_module = _load_torch()
+    if torch_module is None or not torch_module.cuda.is_available():
         return False
     
     try:
         # Set memory fraction for each device
-        for i in range(torch.cuda.device_count()):
-            torch.cuda.set_per_process_memory_fraction(memory_fraction, i)
+        for i in range(torch_module.cuda.device_count()):
+            torch_module.cuda.set_per_process_memory_fraction(memory_fraction, i)
         
         return True
     except Exception as e:
@@ -97,13 +119,19 @@ def optimize_for_inference():
     """
     try:
         # Set deterministic algorithms for reproducibility
-        torch.backends.cudnn.deterministic = True
-        
-        # Enable cuDNN benchmark mode for optimized performance
-        torch.backends.cudnn.benchmark = True
+        torch_module = _load_torch()
+        if torch_module is None:
+            return False
+
+        if hasattr(torch_module.backends, "cudnn"):
+            # Set deterministic algorithms for reproducibility
+            torch_module.backends.cudnn.deterministic = True
+
+            # Enable cuDNN benchmark mode for optimized performance
+            torch_module.backends.cudnn.benchmark = True
         
         # Disable gradient calculation for inference
-        torch.set_grad_enabled(False)
+        torch_module.set_grad_enabled(False)
         
         return True
     except Exception as e:
@@ -131,7 +159,8 @@ def get_recommended_batch_size(model_size="base"):
     }
     
     # If CUDA is not available, return default CPU batch size
-    if not torch.cuda.is_available():
+    torch_module = _load_torch()
+    if torch_module is None or not torch_module.cuda.is_available():
         return default_batch_sizes.get(model_size, 1)
     
     # Approximate memory requirements in GB for different model sizes
@@ -147,7 +176,7 @@ def get_recommended_batch_size(model_size="base"):
     device = get_optimal_device()
     if device.type == "cuda":
         device_idx = device.index
-        device_props = torch.cuda.get_device_properties(device_idx)
+        device_props = torch_module.cuda.get_device_properties(device_idx)
         available_memory_gb = device_props.total_memory / (1024 ** 3)
         
         # Calculate batch size based on available memory

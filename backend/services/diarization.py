@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-import torch
+torch = None
 
 from utils.gpu_utils import get_optimal_device
 
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 _pipeline_cache = {}
 
 
-def _get_pipeline(hf_token: str, device: torch.device):
+def _get_pipeline(hf_token: str, device):
     cache_key = str(device)
     if cache_key in _pipeline_cache:
         return _pipeline_cache[cache_key]
@@ -29,7 +29,7 @@ def _get_pipeline(hf_token: str, device: torch.device):
             "pyannote/speaker-diarization-3.0",
             use_auth_token=hf_token,
         )
-        if device.type == "cuda":
+        if getattr(device, "type", str(device)) in {"cuda", "mps"}:
             pipeline = pipeline.to(device)
 
         _pipeline_cache[cache_key] = pipeline
@@ -57,7 +57,7 @@ def diarize_and_label(
         logger.warning("No HuggingFace token provided; skipping diarization")
         return transcription_result
 
-    device = get_optimal_device() if use_gpu else torch.device("cpu")
+    device = get_optimal_device() if use_gpu else "cpu"
     pipeline = _get_pipeline(hf_token, device)
     if pipeline is None:
         return transcription_result
